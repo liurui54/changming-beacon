@@ -8,7 +8,10 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from config import DEVICES, SAMPLE_INTERVAL, PREDICT_HORIZON, REDIS_URL, DB_URL
+from config import (
+    DEVICES, SAMPLE_INTERVAL, PREDICT_HORIZON, REDIS_URL, DB_URL,
+    LOAD_REF, ALARM_DEBOUNCE, FREEZE_RECOVER, BAND_MARGIN, TREND_R2, TREND_T,
+)
 from sensors import SensorSimulator
 from database import DataStore
 from cache import Cache
@@ -33,6 +36,11 @@ running = True
 
 state = {"health": {}, "rul": {}, "load": 0.0}
 
+# 基线“冻结”状态：出现显著退化趋势或连续越界后暂停学习，防止缓慢劣化被吸收成新正常
+frozen_flag = {}   # (device_id, param) -> bool
+out_cnt = {}       # (device_id, param) -> 连续越界拍数
+in_cnt = {}        # (device_id, param) -> 连续回带拍数
+
 
 def _alarm_dict(a) -> dict:
     return {
@@ -44,20 +52,64 @@ def _alarm_dict(a) -> dict:
 
 def collect_once():
     samples = sim.tick()
-    store.save(samples)
     ts = samples[0].timestamp if samples else time.time()
+    load = samples[0].load if samples else LOAD_REF
+    # 工况折算：扣除负载波动带来的偏移，得到参考负载下的等效值（显示与判据统一用折算值）
+    for s in samples:
+        spec = DEVICES[s.device_id].params[s.param]
+        s.value = s.value - spec.normal * spec.load_gain * (load - LOAD_REF)
+    store.save(samples)
     for dev_id, dev in DEVICES.items():
         values = {s.param: s.value for s in samples if s.device_id == dev_id}
         if not values:
             continue
-        cur = values.get("current") or values.get("oil_press")
         bounds = {}
-        for p in dev.params:
-            baseline.update(dev_id, p, values[p], cur)
-            b = baseline.bounds(dev_id, p, cur)
+        for p, spec in dev.params.items():
+            key = (dev_id, p)
+            v = values[p]
+            b = baseline.bounds(dev_id, p, load)
+            hist_p = store.recent(dev_id, p, 60)
+            trend = False
+            if b is not None and len(hist_p) >= 20:
+                pred = predict_param(p, hist_p, v, spec.warn_threshold, spec.danger_threshold,
+                                     spec.direction, PREDICT_HORIZON)
+                trend = (abs(pred.trend_slope) > 1e-4 and pred.confidence >= TREND_R2
+                         and abs(pred.t_stat) >= TREND_T)
+            if b is not None:
+                lo, hi = b
+                half = max((hi - lo) / 2, 1e-6)
+                outside = (v > hi + BAND_MARGIN * half) or (v < lo - BAND_MARGIN * half)
+                out_cnt[key] = out_cnt.get(key, 0) + 1 if outside else 0
+                if (trend or out_cnt[key] >= ALARM_DEBOUNCE) and not frozen_flag.get(key):
+                    frozen_flag[key] = True
+                    out_cnt[key] = 0
+                if frozen_flag.get(key):
+                    # 冻结期间不学习；连续 FREEZE_RECOVER 拍回带且趋势不显著才解冻
+                    if (not outside) and (not trend):
+                        in_cnt[key] = in_cnt.get(key, 0) + 1
+                        if in_cnt[key] >= FREEZE_RECOVER:
+                            frozen_flag[key] = False
+                            in_cnt[key] = 0
+                            out_cnt[key] = 0
+                    else:
+                        in_cnt[key] = 0
+                else:
+                    in_cnt[key] = 0
+                    baseline.update(dev_id, p, v, load)
+            else:
+                baseline.update(dev_id, p, v, load)
+                frozen_flag[key] = False
+            b = baseline.bounds(dev_id, p, load)
             if b:
                 bounds[p] = b
-        hi, detail = health.compute(dev_id, values, bounds, dev.params)
+        sustained = {p for p in dev.params if frozen_flag.get((dev_id, p))}
+        state.setdefault("frozen", {})[dev_id] = sorted(sustained)
+        hist = {p: store.recent(dev_id, p, 60) for p in dev.params}
+        for a in engine.evaluate(dev_id, values, bounds, dev.params, hist, frozen=sustained):
+            key = (a.device_id, a.param, a.level.value)
+            recent_alarms[key] = _alarm_dict(a)
+            recent_alarms.move_to_end(key)
+        hi, detail = health.compute(dev_id, values, bounds, dev.params, sustained=sustained)
         health.record(dev_id, ts, hi)
         rul.update(dev_id, ts, hi)
         r = rul.estimate(dev_id)
@@ -66,12 +118,7 @@ def collect_once():
             "bounds": {p: [round(b[0], 2), round(b[1], 2)] for p, b in bounds.items()},
         }
         state["rul"][dev_id] = r
-        state["load"] = round(cur, 3) if cur is not None else 0.0
-        hist = {p: store.recent(dev_id, p, 60) for p in dev.params}
-        for a in engine.evaluate(dev_id, values, bounds, dev.params, hist):
-            key = (a.device_id, a.param, a.level.value)
-            recent_alarms[key] = _alarm_dict(a)
-            recent_alarms.move_to_end(key)
+        state["load"] = round(load, 3)
     while len(recent_alarms) > 200:
         recent_alarms.popitem(last=False)
     # 写入缓存层（本地内存 / 云上 Redis）

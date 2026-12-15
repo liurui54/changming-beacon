@@ -24,18 +24,10 @@ class DynamicBaseline:
         self._global = defaultdict(lambda: deque(maxlen=BASELINE_WINDOW))
 
     def update(self, device_id: str, param: str, value: float, load_current: float):
+        """只负责维护滑动窗口。是否需要暂停学习（冻结）由上层按趋势显著性/越界去抖决定，
+        这样缓慢劣化不会在冻结期间被窗口吸收成「新正常」。"""
         b = bin_of(load_current)
-        win = self._win[(device_id, param, b)]
-        # 基线只学"正常样本"：明显越出带边界(1.5倍带宽)的离群值不纳入，
-        # 防止缓慢劣化被吸收成"新正常"，从而保证健康度能反映劣化
-        if len(win) >= BASELINE_MIN_SAMPLES:
-            arr = np.fromiter(win, dtype=float)
-            lo = float(np.percentile(arr, BASELINE_P_LO))
-            hi = float(np.percentile(arr, BASELINE_P_HI))
-            half = max((hi - lo) / 2, 1e-6)
-            if value > hi + 1.5 * half or value < lo - 1.5 * half:
-                return
-        win.append(value)
+        self._win[(device_id, param, b)].append(value)
         self._global[(device_id, param)].append(value)
 
     def bounds(self, device_id: str, param: str, load_current: float):

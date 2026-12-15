@@ -10,8 +10,10 @@ class HealthEngine:
     def __init__(self):
         self._history = defaultdict(lambda: deque(maxlen=2000))
 
-    def compute(self, device_id: str, values: dict, bounds: dict, specs: dict):
-        """values: {param: 当前值}; bounds: {param: (lo,hi)}; specs: {param: ParamSpec}"""
+    def compute(self, device_id: str, values: dict, bounds: dict, specs: dict, sustained=None):
+        """values: {param: 当前值}; bounds: {param: (lo,hi)}; specs: {param: ParamSpec}
+        sustained: 进入“持续越界（冻结）”状态的参数集合；不在其中的参数即使偶发越界也不扣分，
+        用来过滤单点噪声毛刺。"""
         weighted_dev = 0.0
         weight_sum = 0.0
         detail = {}
@@ -23,7 +25,9 @@ class HealthEngine:
             lo, hi = b
             half = max((hi - lo) / 2, 1e-6)
             # 正常带内不扣分；越出上/下边界才按超出幅度扣分
-            if lo <= v <= hi:
+            if sustained is not None and p not in sustained:
+                dev = 0.0
+            elif lo <= v <= hi:
                 dev = 0.0
             elif v > hi:
                 dev = (v - hi) / half

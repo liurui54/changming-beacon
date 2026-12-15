@@ -1,24 +1,14 @@
 # 长明 Beacon · 无人值守设备智能预警系统
 
 > 第十一届华为 ICT 大赛创新赛 · 赛题1：基于华为云产品打造 AI 创新应用
-> 队伍：炭烧章鱼哥 · 广东工业大学 · 指导老师：周炜杰
-
-**在线演示（GitHub Pages）：** <https://liurui54.github.io/changming-beacon/>
-**代码仓库：** <https://github.com/liurui54/changming-beacon>
 
 面向**无人值守设备**（空压机、风机、水泵等）的实时早期预警系统：不依赖人工设定固定阈值，按当前工况自学习每台设备每个参数的正常带，识别缓慢漂移，给出**健康度评分、参数级归因、越界倒计时与分级预警**，并延伸到剩余寿命（检修窗口）闭环。
 
-## 界面截图
-
-| 总览 | 注入故障后的设备详情 |
-|------|----------------------|
-| ![总览](screenshots/demo-overview.png) | ![详情](screenshots/demo-detail-fault.png) |
-
 ## 功能一览
 
-- **自学习动态基线**：按负载（电流）分箱，P5–P95 正常带，离群样本拒收，防止缓慢劣化被吸收成「新正常」
-- **健康度评分**：0–100 分，带内不扣分，按偏离幅度加权融合；输出参数级归因
-- **趋势预测**：最小二乘拟合 + R² 置信度，外推「还有多久越过正常带 / 危险线」
+- **自学习动态基线**：先做工况折算（按负载扣除工况偏移）再按负载率分箱，P1–P99 正常带；趋势显著（R²≥0.3 且 |t|≥4）或连续 3 拍越界即**冻结基线学习**，防止缓慢劣化被吸收成「新正常」
+- **健康度评分**：0–100 分，带内不扣分，按偏离幅度加权融合；只有持续越界（冻结）才计分，输出参数级归因
+- **趋势预测**：最小二乘拟合 + R²/|t| 显著性门槛，外推「还有多久越过正常带 / 危险线」，噪声与负载波动不算趋势
 - **四级告警**：观看 / 警告 / 预测越界 / 危险，融合动态基线、绝对阈值、趋势预测三重判据
 - **剩余寿命**：健康度 EMA 平滑后外推到失效线（HI=40），回答「能否撑到下次检修」
 - **演示页**：总览 / 详情 / 告警 / 处置 / 设置，支持多故障并发注入（纯前端，浏览器直接打开）
@@ -29,7 +19,7 @@
 
 ```
 采集（模拟器 / 真实传感器）→ FastAPI 后端
-    ├── 工况分箱 → 自学习基线 → 健康度 → RUL → 趋势预测 → 告警引擎
+    ├── 工况折算 + 负载分箱 → 自学习基线（趋势显著即冻结）→ 健康度 → RUL → 趋势预测（显著性检验）→ 告警引擎
     ├── RDS(MySQL)  存样本    ← 环境变量 DB_URL
     └── Redis       缓存快照   ← 环境变量 REDIS_URL
             ↓ HTTP API
@@ -51,7 +41,7 @@ python smoke_test.py   # 基线 + 健康度 + RUL + 告警 全链路
 python test_web.py     # 接口逻辑
 ```
 
-演示页也可以直接双击 `index.html`（或 `demo-site/index.html`）离线打开。
+演示页也可以直接双击 `demo-site/index.html`（或 `webapp/index.html`）离线打开。
 
 ## 主要接口
 
@@ -90,7 +80,6 @@ export REDIS_URL="redis://:<密码>@<RedisIP>:6379/0"
 ## 目录
 
 ```
-index.html        演示页（GitHub Pages 入口，与 demo-site/index.html 相同）
 main.py           FastAPI 服务（采集线程 + 全部接口）
 config.py         设备/参数/阈值配置，DB_URL / REDIS_URL
 sensors.py        模拟采集（负载工况波动 + 老化漂移 + 噪声）
@@ -102,9 +91,7 @@ alarm.py          告警引擎
 database.py       SQLAlchemy 多库存储（SQLite / RDS）
 cache.py          Redis 缓存（内存降级）
 webapp/index.html Web 演示页
-demo-site/        演示页（发布用）
-screenshots/      演示截图
-docs/             初赛答辩 PPT
+demo-site/        GitHub Pages 发布用演示页
 app/              HarmonyOS ArkTS 工程（DevEco Studio 打开）
 huawei-deploy/    Terraform（VPC/RDS/Redis/ECS/EIP）与部署脚本
 smoke_test.py / test_web.py  离线验证

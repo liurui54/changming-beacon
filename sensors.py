@@ -49,7 +49,8 @@ class SensorSimulator:
         for dev_id, dev in DEVICES.items():
             for p, spec in dev.params.items():
                 key = (dev_id, p)
-                self._drift[key] += spec.drift_rate * (1 + self._faults.get(key, 0)) * SAMPLE_INTERVAL
+                # 仅注入故障后才产生劣化漂移；正常工况不设默认老化，避免自己把自己漂出正常带
+                self._drift[key] += spec.drift_rate * self._faults.get(key, 0) * SAMPLE_INTERVAL
                 base = spec.normal * (1 + spec.load_gain * (load - LOAD_REF))
                 value = base + self._drift[key] + random.gauss(0, spec.noise)
                 samples.append(Sample(dev_id, p, round(value, 3), ts, round(load, 3)))
