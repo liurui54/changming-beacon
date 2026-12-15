@@ -77,6 +77,23 @@ export REDIS_URL="redis://:<密码>@<RedisIP>:6379/0"
 
 验证：`curl http://<ECS公网IP>:8000/api/infra` 应显示 `db_backend=cloud-rds`、`cache.backend=redis`。
 
+## 云上部署（华为云 AI 开发者空间，已实测）
+
+在「华为云 AI 开发者空间」云主机上部署并已公网验证：
+
+```bash
+git clone https://github.com/liurui54/changming-beacon.git
+cd changming-beacon
+pip3 install fastapi uvicorn sqlalchemy numpy pymysql redis
+setsid python3 -m uvicorn main:app --host 0.0.0.0 --port 8000 >/root/uvicorn.log 2>&1 </dev/null &
+curl -s http://127.0.0.1:8000/api/infra
+```
+
+然后在「AI 开发者空间 → Tools → DevBridge」创建隧道、添加 8000 端口（设为匿名）并启动托管，即可获得公网入口
+（本次实例：<https://obcaghfc-8000.devbridge-s2.hwtunnel.com/>，临时演示环境，隧道有效期 24 小时）。
+
+> 数据层仍可用环境变量 `DB_URL` / `REDIS_URL` 切到华为云 RDS / DCS Redis；ECS + RDS + Redis 的 Terraform 编排见上节。
+
 ## 目录
 
 ```

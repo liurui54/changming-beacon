@@ -59,6 +59,7 @@ def collect_once():
         spec = DEVICES[s.device_id].params[s.param]
         s.value = s.value - spec.normal * spec.load_gain * (load - LOAD_REF)
     store.save(samples)
+    current_alarms = OrderedDict()
     for dev_id, dev in DEVICES.items():
         values = {s.param: s.value for s in samples if s.device_id == dev_id}
         if not values:
@@ -107,8 +108,7 @@ def collect_once():
         hist = {p: store.recent(dev_id, p, 60) for p in dev.params}
         for a in engine.evaluate(dev_id, values, bounds, dev.params, hist, frozen=sustained):
             key = (a.device_id, a.param, a.level.value)
-            recent_alarms[key] = _alarm_dict(a)
-            recent_alarms.move_to_end(key)
+            current_alarms[key] = _alarm_dict(a)
         hi, detail = health.compute(dev_id, values, bounds, dev.params, sustained=sustained)
         health.record(dev_id, ts, hi)
         rul.update(dev_id, ts, hi)
@@ -119,6 +119,9 @@ def collect_once():
         }
         state["rul"][dev_id] = r
         state["load"] = round(load, 3)
+    # 只保留当前仍然成立的告警（与前端一致），避免旧告警长期挂在列表里
+    recent_alarms.clear()
+    recent_alarms.update(current_alarms)
     while len(recent_alarms) > 200:
         recent_alarms.popitem(last=False)
     # 写入缓存层（本地内存 / 云上 Redis）
