@@ -348,7 +348,7 @@ function rul(devId){
   const h = HI[devId]; if(!h || h.hist.length<10) return {status:'unknown',hi:null,rul_seconds:null,slope:null};
   // EMA 平滑
   let s=h.hist[0]; const sm=h.hist.map(v=>{ s=0.15*v+0.85*s; return s; });
-  const slope = linSlope(sm)*1000; // 每tick
+  const slope = linSlope(sm); // 每拍（1 秒）的健康度变化，用于外推到失效线
   const hi = sm[sm.length-1];
   if(hi<=40) return {status:'failed',hi:hi.toFixed(1),rul_seconds:0,slope};
   if(hi>=95 || slope>=-1e-4) return {status:'stable',hi:hi.toFixed(1),rul_seconds:null,slope};
@@ -509,7 +509,7 @@ function sopFor(param){
   return '核对该参数趋势与工况，必要时人工巡检确认并安排检修。';
 }
 function handleAlarm(st){
-  if(curAlarm){ handled[curAlarm.key]=true; curAlarm.status=st; toast('已'+st); }
+  if(curAlarm){ handled[curAlarm.key]=true; curAlarm.status=st; toast(st); }
   go('alarms');
 }
 
