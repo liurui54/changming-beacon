@@ -1,0 +1,15 @@
+# 复制为 terraform.tfvars 并填入真实值（勿提交到 git）
+region            = "cn-north-4"
+ak                = "你的AK"
+sk                = "你的SK"
+prefix            = "ict"
+availability_zone = "cn-north-4a"
+
+db_password    = "改成强密码"
+redis_password = "改成强密码"
+ecs_password   = "改成强密码"
+
+rds_flavor    = "rds.mysql.n1.large.2"
+redis_flavor  = "redis.ha.xu1.large.r2.1"
+ecs_flavor    = "s6.large.2"
+ecs_image_id  = "按控制台填可用镜像ID"

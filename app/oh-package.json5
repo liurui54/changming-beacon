@@ -1,0 +1,8 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "deviceguard",
+  "version": "1.0.0",
+  "description": "设备预警 - 工业设备健康度与分级告警演示应用",
+  "dependencies": {},
+  "devDependencies": {}
+}

@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.pyo
+monitor.db
+*.sqlite
+*.log
+.venv/
+venv/
+.env
+
+# Terraform：勿提交状态文件与含密钥的 tfvars
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+crash.log

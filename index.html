@@ -1,0 +1,568 @@
+<!-- 长明 Beacon 演示页(Web)：无人值守设备预警单文件演示；含 总览/详情/告警/处置/设置、Canvas趋势图、注入故障(多故障并发)；纯前端Mock、无外部依赖，浏览器直接打开即用。 -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>长明 Beacon · 设备预警</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  :root{--bg:#0b1220;--panel:#111827;--line:#1f2937;--pri:#38bdf8;--txt:#e2e8f0;--mut:#94a3b8;
+        --g:#4ade80;--y:#fbbf24;--o:#fb923c;--r:#f87171}
+  body{background:var(--bg);color:var(--txt);font-family:"Microsoft YaHei",system-ui,sans-serif;
+       max-width:460px;margin:0 auto;min-height:100vh;position:relative;padding-bottom:60px}
+  .hdr{position:sticky;top:0;z-index:20;background:#111827ee;backdrop-filter:blur(6px);
+       padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}
+  .hdr h1{font-size:17px;color:var(--pri)}
+  .src{font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:10px;padding:2px 8px}
+  .page{padding:14px}
+  .hidden{display:none!important}
+  /* 总览 */
+  .statbar{display:flex;gap:8px;margin-bottom:12px}
+  .stat{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center}
+  .stat .n{font-size:22px;font-weight:bold}.stat .l{font-size:11px;color:var(--mut)}
+  .dev{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;display:flex;gap:12px;align-items:center;cursor:pointer;transition:.15s}
+  .dev:active{transform:scale(.99)}
+  .ring{width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:bold;flex-shrink:0}
+  .devinfo{flex:1;min-width:0}
+  .devname{font-size:15px;font-weight:bold;display:flex;align-items:center;gap:6px}
+  .loc{font-size:11px;color:var(--mut);margin:2px 0 5px}
+  .summ{font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .badge{font-size:10px;padding:1px 6px;border-radius:8px;margin-left:auto}
+  .b-normal{background:#052e16;color:var(--g)} .b-warn{background:#3f2d05;color:var(--y)}
+  .b-orange{background:#3a1c07;color:var(--o)} .b-danger{background:#3f0a0a;color:var(--r)}
+  /* 详情 */
+  .detailhead{display:flex;gap:14px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+  .bigring{width:88px;height:88px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0}
+  .bigring .s{font-size:26px;font-weight:bold;line-height:1}.bigring .t{font-size:10px;color:var(--mut)}
+  .det-meta{flex:1}
+  .det-meta .nm{font-size:16px;font-weight:bold}
+  .det-meta .ln{font-size:11px;color:var(--mut);margin:3px 0}
+  .det-meta .ld{font-size:12px;color:var(--pri)}
+  .sec{font-size:12px;color:var(--pri);margin:14px 0 8px;font-weight:bold;border-left:3px solid var(--pri);padding-left:8px}
+  .pcard{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;border-left:3px solid var(--line)}
+  .pcard.normal{border-left-color:var(--g)}.pcard.warn{border-left-color:var(--y)}.pcard.danger{border-left-color:var(--r)}
+  .prow{display:flex;justify-content:space-between;align-items:baseline}
+  .pname{font-size:12px;color:var(--mut)}
+  .pval{font-size:18px;font-weight:bold}
+  .pval.normal{color:var(--g)}.pval.warn{color:var(--y)}.pval.danger{color:var(--r)}
+  .pband{font-size:11px;color:#64748b;margin-top:3px}
+  .devbar{height:5px;background:#1f2937;border-radius:3px;margin-top:6px;overflow:hidden}
+  .devbar i{display:block;height:100%;background:var(--o)}
+  .pred{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:8px}
+  .pred .k{font-size:11px;color:var(--mut)}.pred .v{font-size:15px;font-weight:bold;margin-top:3px}
+  .pred .v.hot{color:var(--r)}.pred .v.warn{color:var(--y)}.pred .v.ok{color:var(--g)}
+  canvas{width:100%;height:150px;background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-top:4px}
+  .btn{display:block;width:100%;padding:12px;border-radius:10px;border:none;font-size:14px;font-weight:bold;cursor:pointer;margin-top:10px}
+  .btn.primary{background:var(--pri);color:#04121f}
+  .btn.red{background:#7f1d1d;color:#fecaca}
+  .btn.ghost{background:#1f2937;color:var(--txt);border:1px solid #374151}
+  /* 告警 */
+  .chips{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+  .chip{font-size:12px;padding:5px 12px;border-radius:14px;background:#1f2937;color:var(--mut);cursor:pointer;border:1px solid var(--line)}
+  .chip.on{background:var(--pri);color:#04121f;border-color:var(--pri)}
+  .alarm{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;border-left:4px solid var(--line);cursor:pointer}
+  .alarm.warn{border-left-color:var(--y)}.alarm.danger{border-left-color:var(--r)}
+  .alarm.predict_warn{border-left-color:#60a5fa}.alarm.predict_danger{border-left-color:#c084fc}
+  .alarm .msg{font-size:12px;line-height:1.4}
+  .alarm .meta{font-size:10px;color:var(--mut);margin-top:4px;display:flex;justify-content:space-between}
+  .lvl{font-size:10px;padding:1px 6px;border-radius:6px;margin-right:6px}
+  .lv-warn{background:#422006;color:var(--y)}.lv-danger{background:#450a0a;color:var(--r)}
+  .lv-predict_warn{background:#172554;color:#60a5fa}.lv-predict_danger{background:#3b0764;color:#c084fc}
+  .empty{text-align:center;color:#64748b;font-size:13px;padding:40px 0}
+  /* 底部 tab */
+  .tabs{position:fixed;bottom:0;left:0;right:0;max-width:460px;margin:0 auto;display:flex;background:#111827;border-top:1px solid var(--line);z-index:20}
+  .tab{flex:1;text-align:center;padding:10px 0 12px;font-size:11px;color:var(--mut);cursor:pointer}
+  .tab.on{color:var(--pri)}
+  .tab .i{font-size:18px;display:block;margin-bottom:2px}
+  /* 设置 */
+  .setrow{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+  .setrow .l{font-size:13px}.setrow .r{font-size:12px;color:var(--mut)}
+  select,input{background:#1f2937;color:var(--txt);border:1px solid #374151;border-radius:6px;padding:6px 8px;font-size:12px}
+  .back{font-size:13px;color:var(--pri);cursor:pointer;margin-bottom:10px;display:inline-block}
+  .toast{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);background:#1e293b;border:1px solid var(--pri);color:var(--pri);padding:8px 16px;border-radius:20px;font-size:12px;z-index:50;opacity:0;transition:.3s;pointer-events:none}
+  .toast.show{opacity:1}
+</style>
+</head>
+<body>
+
+<div class="hdr">
+  <h1>长明 Beacon</h1>
+  <span class="src" id="srcTag">Mock 模拟</span>
+</div>
+
+<!-- 总览 -->
+<div class="page" id="page-overview">
+  <div class="statbar">
+    <div class="stat"><div class="n" id="statDev">0</div><div class="l">设备</div></div>
+    <div class="stat"><div class="n" id="statAlarm" style="color:var(--y)">0</div><div class="l">告警</div></div>
+    <div class="stat"><div class="n" id="statUrgent" style="color:var(--r)">0</div><div class="l">紧急</div></div>
+  </div>
+  <div id="devList"></div>
+</div>
+
+<!-- 详情 -->
+<div class="page hidden" id="page-detail">
+  <span class="back" onclick="go('overview')">‹ 返回</span>
+  <div id="detailBody"></div>
+</div>
+
+<!-- 告警 -->
+<div class="page hidden" id="page-alarms">
+  <div class="chips" id="alarmChips">
+    <span class="chip on" data-lvl="all">全部</span>
+    <span class="chip" data-lvl="predict_warn">观看</span>
+    <span class="chip" data-lvl="warn">警告</span>
+    <span class="chip" data-lvl="danger">紧急</span>
+  </div>
+  <div id="alarmList"></div>
+</div>
+
+<!-- 处置 -->
+<div class="page hidden" id="page-handle">
+  <span class="back" onclick="go('alarms')">‹ 返回</span>
+  <div id="handleBody"></div>
+</div>
+
+<!-- 设置 -->
+<div class="page hidden" id="page-settings">
+  <div class="sec">数据</div>
+  <div class="setrow"><span class="l">数据源</span><span class="r" id="srcVal">Mock 本地模拟</span></div>
+  <div class="setrow"><span class="l">刷新间隔</span>
+    <select id="intervalSel" onchange="setInterval2(this.value)">
+      <option value="1000">1 秒</option><option value="2000">2 秒</option><option value="5000">5 秒</option>
+    </select>
+  </div>
+  <div class="sec">演示：注入故障（可多选，支持并发）</div>
+  <div class="setrow"><span class="l">设备</span>
+    <select id="faultDev" onchange="fillParams()"></select>
+  </div>
+  <div style="font-size:12px;color:var(--mut);margin:4px 0 6px">选择参数（可多选）</div>
+  <div id="faultParamList" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 12px;margin-bottom:10px"></div>
+  <div class="setrow"><span class="l">强度</span>
+    <select id="faultFactor"><option value="6">6</option><option value="12" selected>12</option><option value="20">20</option></select>
+  </div>
+  <button class="btn red" onclick="injectMulti()">注入选中故障</button>
+  <button class="btn ghost" onclick="clearAllFaults()">清除全部故障</button>
+  <div class="sec">当前活动故障</div>
+  <div id="activeFaults" style="margin-bottom:10px"></div>
+  <div class="sec">关于</div>
+  <div class="setrow"><span class="l">设备预警 · MVP</span><span class="r">v0.1 演示版</span></div>
+  <div class="setrow"><span class="l">说明</span><span class="r">纯前端 Mock，非生产</span></div>
+</div>
+
+<div class="tabs">
+  <div class="tab on" data-tab="overview" onclick="go('overview')"><span class="i">▦</span>总览</div>
+  <div class="tab" data-tab="alarms" onclick="go('alarms')"><span class="i">⚠</span>告警</div>
+  <div class="tab" data-tab="settings" onclick="go('settings')"><span class="i">⚙</span>设置</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= Mock 数据引擎 ================= */
+const DEVICES = [
+  {id:'FAN-001',name:'离心风机',loc:'A区送风间',params:[
+    {k:'bearing_temp',n:'轴承温度',u:'℃',normal:65,warn:75,danger:85,dir:'up',noise:0.6,drift:0.0015,gain:0.35,weight:1.5},
+    {k:'winding_temp',n:'电机绕组温度',u:'℃',normal:95,warn:120,danger:130,dir:'up',noise:0.8,drift:0.001,gain:0.4,weight:1.2},
+    {k:'vibration',n:'振动速度',u:'mm/s',normal:2.8,warn:7.1,danger:11.0,dir:'up',noise:0.15,drift:0.0025,gain:0.3,weight:1.5},
+    {k:'current',n:'电机电流',u:'A',normal:40,warn:44,danger:46,dir:'up',noise:0.5,drift:0.001,gain:0.8,weight:1.0},
+    {k:'speed',n:'转速',u:'rpm',normal:1480,warn:1400,danger:1350,dir:'down',noise:3,drift:-0.01,gain:0,weight:0.8},
+  ]},
+  {id:'CPA-002',name:'螺杆空压机',loc:'动力间',params:[
+    {k:'discharge_temp',n:'排气温度',u:'℃',normal:90,warn:100,danger:110,dir:'up',noise:0.7,drift:0.0015,gain:0.4,weight:1.5},
+    {k:'oil_temp',n:'油温',u:'℃',normal:85,warn:95,danger:100,dir:'up',noise:0.6,drift:0.001,gain:0.35,weight:1.2},
+    {k:'oil_press',n:'油压',u:'MPa',normal:0.3,warn:0.2,danger:0.15,dir:'down',noise:0.004,drift:-0.00002,gain:0.2,weight:1.2},
+    {k:'vibration',n:'振动',u:'mm/s',normal:2.5,warn:5,danger:8,dir:'up',noise:0.12,drift:0.002,gain:0.3,weight:1.3},
+  ]},
+];
+
+const S = {};           // `${id}|${k}` -> {v, drift, hist:[], base:[], fault}
+const HI = {};          // id -> {hist:[], score:100}
+let t = 0, load = 0.65;
+let view = 'overview', curDev = null, curAlarm = null, alarmFilter = 'all';
+let alarms = [];        // {devId,devName,param,key,level,msg,value,threshold,ts,status,timeTo}
+const handled = {};     // alarm key -> true
+
+function initState(){
+  for(const d of DEVICES){
+    HI[d.id] = {hist:[], score:100};
+    for(const p of d.params){
+      const key = d.id+'|'+p.k;
+      S[key] = {v:p.normal, drift:0, hist:[], base:[], fault:0, spec:p, devId:d.id, devName:d.name};
+    }
+  }
+}
+function gauss(){ let u=0,v=0; while(u===0)u=Math.random(); while(v===0)v=Math.random();
+  return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); }
+function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
+function pct(arr,q){ if(!arr.length) return null; const a=[...arr].sort((x,y)=>x-y);
+  const idx=(a.length-1)*q/100, lo=Math.floor(idx), hi=Math.ceil(idx);
+  return lo===hi?a[lo]:a[lo]*(hi-idx)+a[hi]*(idx-lo); }
+function linSlope(arr){ if(arr.length<3) return 0; const n=arr.length, xs=arr.map((_,i)=>i);
+  let mx=(n-1)/2, my=arr.reduce((a,b)=>a+b,0)/n, num=0, den=0;
+  for(let i=0;i<n;i++){num+=(xs[i]-mx)*(arr[i]-my); den+=(xs[i]-mx)**2;}
+  return den? num/den : 0; }
+
+/* 一个采样周期 */
+function tick(){
+  t += 1;
+  load = clamp(0.65 + 0.22*Math.sin(t/20) + gauss()*0.02, 0.45, 0.9);
+  for(const d of DEVICES){
+    let wdev=0, wsum=0, maxDev=0;
+    for(const p of d.params){
+      const key = d.id+'|'+p.k, st = S[key];
+      st.drift += p.drift*(1+st.fault)*1;
+      const baseVal = p.normal*(1 + p.gain*(load-0.65));
+      st.v = baseVal + st.drift + gauss()*p.noise;
+      st.hist.push(st.v); if(st.hist.length>120) st.hist.shift();
+      // 自学习正常带：仅收正常样本
+      let lo=null,hi=null;
+      if(st.base.length>=20){
+        lo=pct(st.base,5); hi=pct(st.base,95);
+        const half=Math.max((hi-lo)/2, 1e-6);
+        if(st.v<=hi+1.5*half && st.v>=lo-1.5*half){ st.base.push(st.v); if(st.base.length>300) st.base.shift(); }
+      }else{ st.base.push(st.v); }
+      if(st.base.length>=10){ lo=pct(st.base,5); hi=pct(st.base,95); }
+      // 健康度偏离（越出正常带才产生）
+      if(lo!=null && hi!=null){
+        const half=Math.max((hi-lo)/2,1e-6);
+        let dev = st.v>hi ? (st.v-hi)/half : (st.v<lo ? (lo-st.v)/half : 0);
+        if(dev>maxDev) maxDev=dev;
+        wdev += p.weight*dev; wsum += p.weight;
+      }
+    }
+    // 最严重参数主导(0.6) + 加权平均(0.4)，避免单参数越界被平均稀释
+    const avg = wsum? wdev/wsum : 0;
+    const D = wsum? (0.6*maxDev + 0.4*avg) : 0;
+    // 已越出正常带即触发明显下降；系数 35 提高敏感度
+    let score = Math.max(0, Math.min(100, 100 - 35*D));
+    if(maxDev>0 && score>96) score = 96; // 一旦越界，健康度至少降到 96，保证“报警即有下降”
+    const h = HI[d.id]; h.score = score; h.hist.push(score); if(h.hist.length>120) h.hist.shift();
+  }
+  buildAlarms();
+}
+
+function paramBand(p,st){
+  if(st.base.length>=10) return [pct(st.base,5), pct(st.base,95)];
+  return [p.normal*0.94, p.normal*1.06];
+}
+function paramStatus(p,st){
+  if(p.dir==='up'){ if(st.v>=p.danger) return 'danger'; if(st.v>=p.warn) return 'warn'; }
+  else { if(st.v<=p.danger) return 'danger'; if(st.v<=p.warn) return 'warn'; }
+  const [lo,hi]=paramBand(p,st); if(st.v>hi||st.v<lo) return 'warn';
+  return 'normal';
+}
+function predictParam(p,st){
+  const slope = linSlope(st.hist.slice(-40));
+  const [lo,hi]=paramBand(p,st);
+  let ttw=null,ttd=null;
+  if(Math.abs(slope)>1e-6){
+    if(p.dir==='up'){ ttw=(p.warn-st.v)/slope; ttd=(p.danger-st.v)/slope; }
+    else { ttw=(p.warn-st.v)/slope; ttd=(p.danger-st.v)/slope; }
+    if(!(ttw>0)) ttw=null; if(!(ttd>0)) ttd=null;
+  }
+  return {slope,lo,hi,ttw,ttd};
+}
+
+function buildAlarms(){
+  const found = [];
+  for(const d of DEVICES){
+    for(const p of d.params){
+      const key=d.id+'|'+p.k, st=S[key], now=Date.now();
+      const status=paramStatus(p,st);
+      const pr=predictParam(p,st);
+      const mk=(level,msg,thr,tt)=>{
+        found.push({devId:d.id,devName:d.name,param:p.n,key:key+level,level,msg,value:st.v,threshold:thr,ts:now,timeTo:tt,status:handled[key+level]?'已处理':'未处理'});
+      };
+      if(p.dir==='up'){
+        if(st.v>=p.danger) mk('danger', `${d.name} ${p.n}=${st.v.toFixed(2)}${p.u} 超危险阈值 ${p.danger}${p.u}`, p.danger);
+        else if(st.v>=p.warn) mk('warn', `${d.name} ${p.n}=${st.v.toFixed(2)}${p.u} 超警告阈值 ${p.warn}${p.u}`, p.warn);
+        else if(st.v>pr.hi) mk('warn', `${d.name} ${p.n}=${st.v.toFixed(2)}${p.u} 偏离正常带上限 [${pr.lo.toFixed(1)},${pr.hi.toFixed(1)}]`, pr.hi);
+        if(pr.ttd!=null && pr.ttd<=120) mk('predict_danger', `预测 ${d.name} ${p.n} 约 ${pr.ttd.toFixed(0)}s 后超危险线`, p.danger, pr.ttd);
+        else if(pr.ttw!=null && pr.ttw<=120) mk('predict_warn', `预测 ${d.name} ${p.n} 约 ${pr.ttw.toFixed(0)}s 后越出正常带`, pr.hi, pr.ttw);
+      }else{
+        if(st.v<=p.danger) mk('danger', `${d.name} ${p.n}=${st.v.toFixed(3)}${p.u} 低于危险阈值 ${p.danger}${p.u}`, p.danger);
+        else if(st.v<=p.warn) mk('warn', `${d.name} ${p.n}=${st.v.toFixed(3)}${p.u} 低于警告阈值 ${p.warn}${p.u}`, p.warn);
+        else if(st.v<pr.lo) mk('warn', `${d.name} ${p.n}=${st.v.toFixed(3)}${p.u} 偏离正常带下限 [${pr.lo.toFixed(2)},${pr.hi.toFixed(2)}]`, pr.lo);
+        if(pr.ttd!=null && pr.ttd<=120) mk('predict_danger', `预测 ${d.name} ${p.n} 约 ${pr.ttd.toFixed(0)}s 后触及危险线`, p.danger, pr.ttd);
+        else if(pr.ttw!=null && pr.ttw<=120) mk('predict_warn', `预测 ${d.name} ${p.n} 约 ${pr.ttw.toFixed(0)}s 后跌出正常带`, pr.lo, pr.ttw);
+      }
+    }
+  }
+  // 去重：同 key 保留最新
+  const map = new Map();
+  for(const a of found) map.set(a.key, a);
+  alarms = [...map.values()].sort((a,b)=>b.ts-a.ts).slice(0,80);
+}
+
+function rul(devId){
+  const h = HI[devId]; if(!h || h.hist.length<10) return {status:'unknown',hi:null,rul_seconds:null,slope:null};
+  // EMA 平滑
+  let s=h.hist[0]; const sm=h.hist.map(v=>{ s=0.15*v+0.85*s; return s; });
+  const slope = linSlope(sm)*1000; // 每tick
+  const hi = sm[sm.length-1];
+  if(hi<=40) return {status:'failed',hi:hi.toFixed(1),rul_seconds:0,slope};
+  if(hi>=95 || slope>=-1e-4) return {status:'stable',hi:hi.toFixed(1),rul_seconds:null,slope};
+  const sec = (40-hi)/slope; return {status:'degrading',hi:hi.toFixed(1),rul_seconds:sec,slope};
+}
+
+function hiColor(s){ return s>=80?'var(--g)':s>=60?'var(--y)':s>=40?'var(--o)':'var(--r)'; }
+function hiClass(s){ return s>=80?'normal':s>=60?'warn':s>=40?'orange':'danger'; }
+function fmtDur(sec){ if(sec==null) return '—'; if(sec>=86400) return (sec/86400).toFixed(1)+' 天';
+  if(sec>=3600) return (sec/3600).toFixed(1)+' 小时'; if(sec>=60) return Math.round(sec/60)+' 分钟'; return Math.round(sec)+' 秒'; }
+function fmtTime(ts){ return new Date(ts).toLocaleTimeString('zh-CN',{hour12:false}); }
+
+/* ================= 渲染 ================= */
+function go(v){ view=v; curAlarm=null; render(); window.scrollTo(0,0); }
+function openDev(id){ curDev=id; view='detail'; render(); }
+function openAlarm(a){ curAlarm=a; view='handle'; render(); }
+
+function render(){
+  document.querySelectorAll('.page').forEach(e=>e.classList.add('hidden'));
+  document.querySelectorAll('.tab').forEach(e=>e.classList.toggle('on', e.dataset.tab===view));
+  const tabWrap = document.querySelector('.tabs');
+  const sub = (view==='detail'||view==='handle');
+  tabWrap.style.display = sub?'none':'flex';
+  const pageId = {overview:'page-overview',detail:'page-detail',alarms:'page-alarms',handle:'page-handle',settings:'page-settings'}[view];
+  document.getElementById(pageId).classList.remove('hidden');
+  if(view==='overview') renderOverview();
+  if(view==='detail') renderDetail();
+  if(view==='alarms') renderAlarms();
+  if(view==='handle') renderHandle();
+  if(view==='settings') renderSettings();
+}
+
+function renderOverview(){
+  document.getElementById('statDev').textContent = DEVICES.length;
+  document.getElementById('statAlarm').textContent = alarms.length;
+  document.getElementById('statUrgent').textContent = alarms.filter(a=>a.level==='danger'||a.level==='predict_danger').length;
+  const el = document.getElementById('devList'); let html='';
+  for(const d of DEVICES){
+    const hi = HI[d.id].score, cls=hiClass(hi), col=hiColor(hi);
+    let temp=null,vib=null;
+    for(const p of d.params){ const st=S[d.id+'|'+p.k];
+      if(p.k.includes('temp')) temp=st.v; if(p.k==='vibration') vib=st.v; }
+    const na = alarms.filter(a=>a.devId===d.id).length;
+    html += `<div class="dev" onclick="openDev('${d.id}')">
+      <div class="ring" style="background:conic-gradient(${col} ${hi*3.6}deg,#1f2937 0);color:${col}"><div style="background:var(--panel);width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center">${Math.round(hi)}</div></div>
+      <div class="devinfo">
+        <div class="devname">${d.name}<span class="badge b-${cls}">${cls==='normal'?'正常':cls==='warn'?'注意':cls==='orange'?'劣化':'危险'}</span></div>
+        <div class="loc">${d.id} · ${d.loc}</div>
+        <div class="summ">${temp!=null?'温度 '+temp.toFixed(1)+'℃':''}${vib!=null?' · 振动 '+vib.toFixed(2)+'mm/s':''} · 负载 ${(load*100).toFixed(0)}% · 告警 ${na}</div>
+      </div></div>`;
+  }
+  el.innerHTML = html;
+}
+
+let trendChart = null;
+function renderDetail(){
+  const d = DEVICES.find(x=>x.id===curDev); if(!d) return;
+  const hi = HI[d.id].score, col=hiColor(hi);
+  const r = rul(d.id);
+  let html = `<div class="detailhead">
+    <div class="bigring" style="background:conic-gradient(${col} ${hi*3.6}deg,#1f2937 0);color:${col}">
+      <div style="background:var(--panel);width:72px;height:72px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center">
+        <span class="s">${hi>=99.95?'100':hi.toFixed(1)}</span><span class="t">健康度</span></div></div>
+    <div class="det-meta">
+      <div class="nm">${d.name}</div>
+      <div class="ln">${d.id} · ${d.loc}</div>
+      <div class="ld">工况负载 ${(load*100).toFixed(0)}% · 数据源 Mock</div>
+    </div></div>`;
+
+  html += `<div class="sec">参数与正常带</div>`;
+  for(const p of d.params){
+    const st=S[d.id+'|'+p.k], band=paramBand(p,st), status=paramStatus(p,st);
+    const [lo,hi2]=band; const half=Math.max((hi2-lo)/2,1e-6);
+    const dev = st.v>hi2?(st.v-hi2)/half:st.v<lo?(lo-st.v)/half:0;
+    const barW = Math.min(100, dev*50);
+    html += `<div class="pcard ${status}">
+      <div class="prow"><span class="pname">${p.n}</span>
+        <span class="pval ${status}">${st.v.toFixed(p.k==='oil_press'?3:2)}<span style="font-size:11px;color:var(--mut)"> ${p.u}</span></span></div>
+      <div class="pband">正常带 [${lo.toFixed(2)}, ${hi2.toFixed(2)}] · 归因偏离 ${dev.toFixed(2)}σ</div>
+      <div class="devbar"><i style="width:${barW}%;background:${dev>1?'var(--r)':'var(--o)'}"></i></div>
+    </div>`;
+  }
+
+  // 预测区
+  html += `<div class="sec">预测与寿命</div>`;
+  let l1='', l1cls='ok';
+  let soonest=null;
+  for(const p of d.params){ const st=S[d.id+'|'+p.k], pr=predictParam(p,st);
+    if(pr.ttw!=null && (soonest==null||pr.ttw<soonest.t)) soonest={t:pr.ttw,p}; }
+  if(soonest){ l1=`预计 ${soonest.t.toFixed(0)} 秒后越界（${soonest.p.n}）`; l1cls = soonest.t<=60?'hot':'warn'; }
+  else { l1='当前趋势平稳，无临近越界'; l1cls='ok'; }
+  html += `<div class="pred"><div class="k">L1 实时预警</div><div class="v ${l1cls}">${l1}</div></div>`;
+  let l2='', l2cls='ok';
+  if(r.status==='degrading'){ l2=`预计还能运行 ${fmtDur(r.rul_seconds)}`; l2cls = r.rul_seconds<3600?'hot':'warn'; }
+  else if(r.status==='failed'){ l2='健康度已低于失效线，需检修'; l2cls='hot'; }
+  else if(r.status==='stable'){ l2='健康度稳定，暂无退化'; l2cls='ok'; }
+  else { l2='样本积累中…'; }
+  html += `<div class="pred"><div class="k">L2 剩余寿命 / 检修窗口</div><div class="v ${l2cls}">${l2}</div>
+    <div class="pband">当前健康度 ${r.hi??'—'} · 失效线 40</div></div>`;
+
+  // 最近告警
+  const mya = alarms.filter(a=>a.devId===d.id).slice(0,3);
+  html += `<div class="sec">最近告警</div>`;
+  if(mya.length){ html += mya.map(a=>alarmCard(a)).join(''); }
+  else html += `<div class="empty" style="padding:16px">暂无告警</div>`;
+
+  // 趋势图
+  html += `<div class="sec">趋势图</div><canvas id="trend"></canvas>`;
+  html += `<button class="btn red" onclick="injectFromDetail()">注入故障（演示）</button>`;
+  document.getElementById('detailBody').innerHTML = html;
+  drawTrend(d);
+}
+
+function alarmCard(a){
+  return `<div class="alarm ${a.level}" onclick='openAlarm(${JSON.stringify(a).replace(/'/g,"&apos;")})'>
+    <div class="msg"><span class="lvl lv-${a.level}">${lvlName(a.level)}</span>${a.msg}</div>
+    <div class="meta"><span>${a.devId} · ${a.param}</span><span>${fmtTime(a.ts)} · ${a.status}</span></div></div>`;
+}
+function lvlName(l){ return {warn:'警告',danger:'紧急',predict_warn:'观看',predict_danger:'紧急'}[l]||l; }
+
+function renderAlarms(){
+  const el = document.getElementById('alarmList');
+  let list = alarms.filter(a=>alarmFilter==='all'||a.level===alarmFilter);
+  el.innerHTML = list.length ? list.map(alarmCard).join('') : '<div class="empty">暂无告警</div>';
+}
+
+function renderHandle(){
+  const a = curAlarm; if(!a){ go('alarms'); return; }
+  const sop = sopFor(a.param);
+  document.getElementById('handleBody').innerHTML = `
+    <div class="alarm ${a.level}" style="border-radius:12px"><div class="msg" style="font-size:14px">
+      <span class="lvl lv-${a.level}">${lvlName(a.level)}</span>${a.msg}</div>
+      <div class="meta"><span>${a.devId} · ${a.param}</span><span>${fmtTime(a.ts)}</span></div></div>
+    <div class="sec">详情</div>
+    <div class="setrow"><span class="l">当前值</span><span class="r">${a.value.toFixed(3)}</span></div>
+    <div class="setrow"><span class="l">阈值</span><span class="r">${a.threshold}</span></div>
+    ${a.timeTo?`<div class="setrow"><span class="l">预计越界</span><span class="r" style="color:var(--r)">${Math.round(a.timeTo)} 秒</span></div>`:''}
+    <div class="sec">处置建议</div>
+    <div class="pred"><div class="v" style="font-size:13px;font-weight:normal;line-height:1.6">${sop}</div></div>
+    <button class="btn primary" onclick="handleAlarm('已处理')">标记已处理</button>
+    <button class="btn ghost" onclick="handleAlarm('忽略')">忽略</button>`;
+}
+function sopFor(param){
+  if(param.includes('轴承')) return '检查轴承润滑与冷却，确认润滑脂/油是否充足、是否有异响或过热；必要时安排停机检查轴承磨损。';
+  if(param.includes('绕组')) return '检查电机负载与通风散热：是否过载、风道是否堵塞、环境温度是否过高；核查绝缘与接线。';
+  if(param.includes('振动')) return '检查转子平衡、联轴器对中、地脚螺栓是否松动；听是否有异响；必要时做振动频谱分析。';
+  if(param.includes('电流')) return '核查是否过载、堵转或供电异常；检查负载与传动，确认电流是否超额定。';
+  if(param.includes('转速')) return '检查皮带张紧/磨损、负载是否异常；确认转速是否因打滑或阻力变化而下降。';
+  if(param.includes('排气')) return '检查冷却系统、油路与散热器是否堵塞；确认排气温度是否因冷却失效或油路问题升高。';
+  if(param.includes('油温')) return '检查油质、冷却器与油路；确认油温升高是否因冷却不良或油劣化。';
+  if(param.includes('油压')) return '检查油泵、油滤与油路是否堵塞/泄漏；确认油压是否过低需要停机保护。';
+  return '核对该参数趋势与工况，必要时人工巡检确认并安排检修。';
+}
+function handleAlarm(st){
+  if(curAlarm){ handled[curAlarm.key]=true; curAlarm.status=st; toast('已'+st); }
+  go('alarms');
+}
+
+function renderSettings(){
+  const fd=document.getElementById('faultDev');
+  if(!fd.dataset.init){
+    fd.innerHTML = DEVICES.map(d=>`<option value="${d.id}">${d.name}</option>`).join('');
+    fd.dataset.init='1';
+  }
+  fillParams();
+  renderActiveFaults();
+}
+function fillParams(){
+  const did=document.getElementById('faultDev').value;
+  const d=DEVICES.find(x=>x.id===did);
+  const box=document.getElementById('faultParamList');
+  box.innerHTML = d.params.map(p=>`<label style="display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px"><input type="checkbox" class="fp" value="${p.k}" style="width:16px;height:16px;accent-color:var(--pri)">${p.n}</label>`).join('');
+}
+function injectMulti(){
+  const did=document.getElementById('faultDev').value;
+  const f=parseFloat(document.getElementById('faultFactor').value);
+  const checked=[...document.querySelectorAll('#faultParamList .fp:checked')].map(x=>x.value);
+  if(!checked.length){ toast('请先勾选至少一个参数'); return; }
+  for(const k of checked) S[did+'|'+k].fault=f;
+  toast('已注入 '+checked.length+' 个故障 ×'+f);
+  renderActiveFaults();
+}
+function injectFromDetail(){
+  const d=DEVICES.find(x=>x.id===curDev); if(!d) return;
+  // 并发注入该设备 2 个参数（温度类 + 振动类），模拟多故障同时发生
+  let ps=d.params.filter(x=>x.k.includes('temp')||x.k==='vibration');
+  if(ps.length<2) ps=d.params.slice(0,2);
+  for(const p of ps.slice(0,2)) S[d.id+'|'+p.k].fault=12;
+  toast('已并发注入：'+ps.slice(0,2).map(x=>x.n).join('、'));
+}
+function clearOneFault(devId,k){ S[devId+'|'+k].fault=0; renderActiveFaults(); }
+function clearAllFaults(){ for(const k in S) S[k].fault=0; toast('已清除全部故障'); renderActiveFaults(); }
+function renderActiveFaults(){
+  const el=document.getElementById('activeFaults'); if(!el) return;
+  const items=[];
+  for(const d of DEVICES) for(const p of d.params){
+    const st=S[d.id+'|'+p.k];
+    if(st && st.fault>0){
+      items.push(`<div class="setrow"><span class="l">${d.name} · ${p.n}</span><span class="r">×${st.fault}<button class="btn ghost" style="display:inline-block;width:auto;padding:3px 10px;margin:0 0 0 8px" onclick="clearOneFault('${d.id}','${p.k}')">清除</button></span></div>`);
+    }
+  }
+  el.innerHTML = items.length ? items.join('') : '<div style="font-size:12px;color:#64748b;padding:4px 0">暂无活动故障（可多选参数并发注入）</div>';
+}
+function setInterval2(ms){ if(timer){clearInterval(timer);} timer=setInterval(()=>{tick(); if(view!=='detail'&&view!=='handle') render(); else if(view==='handle') renderHandle(); }, ms); }
+
+function toast(msg){ const el=document.getElementById('toast'); el.textContent=msg; el.classList.add('show'); setTimeout(()=>el.classList.remove('show'),1500); }
+
+/* Canvas 趋势图 */
+function drawTrend(d){
+  const cv = document.getElementById('trend'); if(!cv) return;
+  const dpr = window.devicePixelRatio||1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w*dpr; cv.height = h*dpr;
+  const ctx = cv.getContext('2d'); ctx.scale(dpr,dpr); ctx.clearRect(0,0,w,h);
+  // 用第一个温度参数
+  const p = d.params.find(x=>x.k.includes('temp'))||d.params[0];
+  const st = S[d.id+'|'+p.k];
+  const hist = st.hist.slice(-90);
+  const band = paramBand(p,st);
+  let min=Math.min(...hist, band[0]), max=Math.max(...hist, band[1]);
+  const pad=(max-min)*0.2||1; min-=pad; max+=pad;
+  const X=i=>20+(w-40)*i/(Math.max(1,hist.length-1));
+  const Y=v=>h-10-(h-20)*(v-min)/(max-min);
+  // 正常带填充
+  ctx.fillStyle='rgba(74,222,128,0.08)';
+  ctx.fillRect(20, Y(band[1]), w-40, Y(band[0])-Y(band[1]));
+  // 带边界虚线
+  ctx.setLineDash([4,4]); ctx.strokeStyle='#f87171'; ctx.beginPath(); ctx.moveTo(20,Y(band[1])); ctx.lineTo(w-20,Y(band[1])); ctx.stroke();
+  ctx.strokeStyle='#4ade80'; ctx.beginPath(); ctx.moveTo(20,Y(band[0])); ctx.lineTo(w-20,Y(band[0])); ctx.stroke();
+  ctx.setLineDash([]);
+  // 折线
+  ctx.strokeStyle='#38bdf8'; ctx.lineWidth=2; ctx.beginPath();
+  hist.forEach((v,i)=>{ const x=X(i),y=Y(v); i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+  ctx.stroke();
+  // 标题
+  ctx.fillStyle='#94a3b8'; ctx.font='11px sans-serif';
+  ctx.fillText(p.n+' ('+p.u+')', 24, 14);
+  ctx.fillStyle='#64748b'; ctx.fillText('上限 '+band[1].toFixed(1), w-90, Y(band[1])-4);
+  ctx.fillStyle='#64748b'; ctx.fillText('下限 '+band[0].toFixed(1), w-90, Y(band[0])+12);
+}
+
+/* ================= 启动 ================= */
+let timer=null;
+function boot(){
+  initState();
+  // 预热：跑 60 拍
+  for(let i=0;i<60;i++) tick();
+  document.getElementById('srcVal') && (document.getElementById('srcVal').textContent='Mock 本地模拟');
+  render();
+  timer = setInterval(()=>{ tick();
+    if(view==='overview') renderOverview();
+    else if(view==='detail') renderDetail();
+    else if(view==='alarms') renderAlarms();
+    else if(view==='handle') renderHandle();
+  }, 1000);
+  // chips
+  document.querySelectorAll('#alarmChips .chip').forEach(c=>{
+    c.onclick=()=>{ document.querySelectorAll('#alarmChips .chip').forEach(x=>x.classList.remove('on'));
+      c.classList.add('on'); alarmFilter=c.dataset.lvl; if(view!=='alarms')go('alarms'); else renderAlarms(); };
+  });
+}
+boot();
+</script>
+</body>
+</html>

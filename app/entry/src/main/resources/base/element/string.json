@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "设备预警入口模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "设备健康度与分级告警"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "设备预警"
+    }
+  ]
+}
